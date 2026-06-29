@@ -1,0 +1,666 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=1280">
+  <title>POS — Checkout</title>
+
+  <!--
+    ANDROID/KOTLIN TRANSLATION NOTES (see README for full list):
+    - MWC is included for design-system reference; replace with Jetpack Compose Material3
+    - Emoji placeholders → vector drawables in the Kotlin build
+    - CSS Grid 4-col → LazyVerticalGrid / GridLayoutManager(4)
+    - Each scroll region → RecyclerView or LazyColumn (nested scroll needs NestedScrollView)
+    - STATE object pattern → ViewModel + StateFlow + collectAsState()
+    - Fixed 1280×800px → use dp units; col widths 160dp / 320dp
+    - :active touch feedback → Compose indication / StateListAnimator
+    - Basket delete reveal → AnimatedVisibility or ItemTouchHelper swipe
+    - pointer-events:none → isEnabled=false / enabled=false in Compose Button
+    - Google Fonts → Downloadable Fonts API or res/font/ bundle
+  -->
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:ital,wght@0,400;0,500;0,600;0,700;0,800;1,400&family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20,400,0,0&display=swap" rel="stylesheet">
+
+  <!-- Material Web Components — used for design-system alignment and md-ripple touch feedback -->
+  <script type="module" src="https://unpkg.com/@material/web/all.js"></script>
+
+  <style>
+    /* ── Reset ──────────────────────────────────────────────────────────── */
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    html, body {
+      width: 1280px;
+      height: 800px;
+      overflow: hidden;
+      font-family: 'Inter', sans-serif;
+      background: #F0EDE8;
+    }
+
+    button {
+      font-family: 'Inter', sans-serif;
+      cursor: pointer;
+      border: none;
+      outline: none;
+    }
+
+    /* ── Root layout ────────────────────────────────────────────────────── */
+    #app {
+      display: flex;
+      width: 1280px;
+      height: 800px;
+    }
+
+    /* ── Material Symbols icon helper ───────────────────────────────────── */
+    .icon {
+      font-family: 'Material Symbols Outlined';
+      font-weight: normal;
+      font-style: normal;
+      line-height: 1;
+      letter-spacing: normal;
+      text-transform: none;
+      white-space: nowrap;
+      word-wrap: normal;
+      direction: ltr;
+      font-feature-settings: 'liga';
+      display: inline-block;
+      vertical-align: middle;
+    }
+
+    /* ═══════════════════════════════════════════════════════════════════
+       COLUMN 1 — CATEGORIES
+    ═══════════════════════════════════════════════════════════════════ */
+    .col-categories {
+      width: 160px;
+      flex-shrink: 0;
+      background: #F0EDE8;
+      padding: 28px 12px 28px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .cat-btn {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 11px 12px 11px 8px;
+      border-radius: 10px;
+      border: none;
+      background: transparent;
+      font-size: 13px;
+      font-weight: 500;
+      color: #3A3A3A;
+      text-align: left;
+      min-height: 44px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .cat-btn.active {
+      background: #1A1A1A;
+      color: #FFFFFF;
+    }
+
+    .cat-btn:active { opacity: 0.7; }
+
+    .cat-pill {
+      width: 4px;
+      height: 22px;
+      border-radius: 2px;
+      flex-shrink: 0;
+    }
+
+    /* ═══════════════════════════════════════════════════════════════════
+       COLUMN 2 — ITEMS
+    ═══════════════════════════════════════════════════════════════════ */
+    .col-items {
+      flex: 1;
+      min-width: 0;
+      background: #F0EDE8;
+      padding: 28px 20px 20px 20px;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .items-heading {
+      font-size: 22px;
+      font-weight: 800;
+      color: #1A1A1A;
+      margin-bottom: 18px;
+      line-height: 1;
+      flex-shrink: 0;
+    }
+
+    .items-grid {
+      flex: 1;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 14px;
+      overflow-y: auto;
+      align-content: start;
+      padding-right: 4px;
+    }
+
+    .items-grid::-webkit-scrollbar { width: 4px; }
+    .items-grid::-webkit-scrollbar-track { background: transparent; }
+    .items-grid::-webkit-scrollbar-thumb {
+      background: rgba(0,0,0,0.12);
+      border-radius: 2px;
+    }
+
+    .item-card {
+      display: flex;
+      flex-direction: column;
+      background: #FFFFFF;
+      border-radius: 18px;
+      overflow: hidden;
+      box-shadow:
+        0 1px 3px rgba(0,0,0,0.07),
+        0 4px 14px rgba(0,0,0,0.07);
+      cursor: pointer;
+      aspect-ratio: 1 / 1.18;
+      position: relative;
+    }
+
+    .item-card:active { opacity: 0.88; }
+
+    .item-emoji-area {
+      flex: 3;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 50px;
+      line-height: 1;
+    }
+
+    .item-label-area {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0 10px;
+      min-height: 42px;
+    }
+
+    .item-label-area span {
+      font-size: 12px;
+      font-weight: 600;
+      color: #FFFFFF;
+      text-align: center;
+      line-height: 1.3;
+    }
+
+    /* ═══════════════════════════════════════════════════════════════════
+       COLUMN 3 — BASKET
+    ═══════════════════════════════════════════════════════════════════ */
+    .col-basket {
+      width: 320px;
+      flex-shrink: 0;
+      background: #E8E4DE;
+      display: flex;
+      flex-direction: column;
+      padding: 28px 18px 22px;
+    }
+
+    /* Section: header */
+    .basket-title {
+      font-size: 22px;
+      font-weight: 800;
+      color: #1A1A1A;
+      margin-bottom: 14px;
+      flex-shrink: 0;
+    }
+
+    /* Section: action row */
+    .basket-actions {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 14px;
+      flex-shrink: 0;
+    }
+
+    .pill-btn {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      height: 40px;
+      border-radius: 20px;
+      border: 1.5px solid #CCC9C3;
+      background: #FFFFFF;
+      font-size: 13px;
+      font-weight: 500;
+      color: #3A3A3A;
+    }
+
+    .pill-btn:active { opacity: 0.7; }
+
+    .pill-add-customer {
+      flex: 7;
+      padding: 0 14px 0 10px;
+    }
+
+    .pill-clear {
+      flex: 3;
+    }
+
+    /* Section: scrollable items */
+    .basket-items {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .basket-items::-webkit-scrollbar { width: 3px; }
+    .basket-items::-webkit-scrollbar-track { background: transparent; }
+    .basket-items::-webkit-scrollbar-thumb {
+      background: rgba(0,0,0,0.12);
+      border-radius: 2px;
+    }
+
+    .basket-item {
+      display: flex;
+      align-items: center;
+      background: #FFFFFF;
+      border-radius: 12px;
+      padding: 12px 12px 12px 14px;
+      cursor: pointer;
+      min-height: 52px;
+      flex-shrink: 0;
+    }
+
+    .basket-item:active { opacity: 0.8; }
+
+    .basket-item-info {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .basket-item-name {
+      font-size: 14px;
+      font-weight: 600;
+      color: #1A1A1A;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .basket-item-mod {
+      font-size: 11px;
+      color: #AAAAAA;
+      font-style: italic;
+      margin-top: 3px;
+    }
+
+    .basket-item-price {
+      font-size: 14px;
+      font-weight: 600;
+      color: #1A1A1A;
+      flex-shrink: 0;
+      margin-left: 10px;
+    }
+
+    .basket-item-delete {
+      flex-shrink: 0;
+      margin-left: 8px;
+      display: flex;
+      align-items: center;
+      color: #C0392B;
+      padding: 4px;
+    }
+
+    /* Section: discount */
+    .basket-discount {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 5px;
+      padding: 12px 0 8px;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    .basket-discount:active { opacity: 0.7; }
+
+    .discount-circle {
+      width: 38px;
+      height: 38px;
+      border-radius: 19px;
+      border: 1.5px solid #CCC9C3;
+      background: #FFFFFF;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #999;
+    }
+
+    .discount-label {
+      font-size: 11px;
+      font-weight: 500;
+      color: #AAAAAA;
+    }
+
+    /* Section: total */
+    .basket-total {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 0 14px;
+      border-top: 1px solid #D2CEC8;
+      flex-shrink: 0;
+    }
+
+    .total-label, .total-amount {
+      font-size: 20px;
+      font-weight: 700;
+      color: #1A1A1A;
+    }
+
+    /* Section: payment buttons */
+    .payment-btns {
+      display: flex;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .payment-btns.empty {
+      opacity: 0.35;
+      pointer-events: none;
+    }
+
+    .pay-other {
+      flex: 3;
+      height: 52px;
+      border-radius: 26px;
+      border: 1.5px solid #CCC9C3;
+      background: #FFFFFF;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #3A3A3A;
+    }
+
+    .pay-other:active { opacity: 0.7; }
+
+    .pay-card {
+      flex: 7;
+      height: 52px;
+      border-radius: 26px;
+      border: none;
+      background: #1A1A1A;
+      font-size: 15px;
+      font-weight: 600;
+      color: #FFFFFF;
+      letter-spacing: -0.1px;
+    }
+
+    .pay-card:active { opacity: 0.8; }
+  </style>
+</head>
+<body>
+
+<div id="app"></div>
+
+<script>
+// ═══════════════════════════════════════════════════════════════════════════
+// DATA
+// ═══════════════════════════════════════════════════════════════════════════
+
+const CATEGORIES = [
+  { id: 'All',    label: 'All',    color: '#6B6B6B' },
+  { id: 'Salads', label: 'Salads', color: '#4A7C59' },
+  { id: 'Snacks', label: 'Snacks', color: '#C0392B' },
+  { id: 'Drinks', label: 'Drinks', color: '#2471A3' },
+];
+
+const ITEMS = [
+  { id: 1, name: 'Caesar Salad',   price: 7.50, category: 'Salads', emoji: '🥗' },
+  { id: 2, name: 'Greek Salad',    price: 6.50, category: 'Salads', emoji: '🥙' },
+  { id: 3, name: 'Quinoa Salad',   price: 8.00, category: 'Salads', emoji: '🌾' },
+  { id: 4, name: 'Granola Bar',    price: 2.50, category: 'Snacks', emoji: '🍪' },
+  { id: 5, name: 'Mixed Nuts',     price: 3.00, category: 'Snacks', emoji: '🥜' },
+  { id: 6, name: 'Mango Smoothie', price: 4.50, category: 'Drinks', emoji: '🥭' },
+  { id: 7, name: 'Berry Smoothie', price: 4.50, category: 'Drinks', emoji: '🫐' },
+];
+
+// ═══════════════════════════════════════════════════════════════════════════
+// STATE  (single source of truth — maps to Kotlin ViewModel + StateFlow)
+// ═══════════════════════════════════════════════════════════════════════════
+
+const STATE = {
+  selectedCategory:  'All',
+  basket:            [],    // { uid, itemId, name, qty, price, modifications }[]
+  selectedBasketUid: null,
+  _uidCounter:       1,
+};
+
+// ═══════════════════════════════════════════════════════════════════════════
+// ACTIONS
+// ═══════════════════════════════════════════════════════════════════════════
+
+function selectCategory(id) {
+  STATE.selectedCategory  = id;
+  STATE.selectedBasketUid = null;
+  render();
+}
+
+function addItem(itemId) {
+  const item  = ITEMS.find(i => i.id === itemId);
+  if (!item) return;
+  const entry = STATE.basket.find(b => b.itemId === itemId);
+  if (entry) {
+    entry.qty += 1;
+  } else {
+    STATE.basket.push({
+      uid:           STATE._uidCounter++,
+      itemId:        item.id,
+      name:          item.name,
+      qty:           1,
+      price:         item.price,
+      modifications: null,
+    });
+  }
+  STATE.selectedBasketUid = null;
+  render();
+}
+
+function selectBasketItem(uid) {
+  STATE.selectedBasketUid = STATE.selectedBasketUid === uid ? null : uid;
+  render();
+}
+
+function removeBasketItem(uid) {
+  STATE.basket = STATE.basket.filter(b => b.uid !== uid);
+  STATE.selectedBasketUid = null;
+  render();
+}
+
+function clearBasket() {
+  STATE.basket            = [];
+  STATE.selectedBasketUid = null;
+  render();
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// UTILITIES
+// ═══════════════════════════════════════════════════════════════════════════
+
+function fmt(amount) {
+  return '£' + amount.toFixed(2);
+}
+
+function catColor(categoryId) {
+  const cat = CATEGORIES.find(c => c.id === categoryId);
+  return cat ? cat.color : '#6B6B6B';
+}
+
+// Returns rgba() string of hex color at given opacity
+function tint(hex, opacity) {
+  const r = parseInt(hex.slice(1, 3), 16);
+  const g = parseInt(hex.slice(3, 5), 16);
+  const b = parseInt(hex.slice(5, 7), 16);
+  return `rgba(${r},${g},${b},${opacity})`;
+}
+
+function icon(name, sizePx) {
+  return `<span class="icon" style="font-size:${sizePx || 20}px">${name}</span>`;
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// RENDER
+// ═══════════════════════════════════════════════════════════════════════════
+
+function renderCategories() {
+  const buttons = CATEGORIES.map(cat => {
+    const active     = STATE.selectedCategory === cat.id;
+    const pillColor  = active ? '#FFFFFF' : cat.color;
+    return `
+      <button class="cat-btn${active ? ' active' : ''}"
+              data-action="select-category" data-id="${cat.id}">
+        <div class="cat-pill" style="background:${pillColor}"></div>
+        ${cat.label}
+      </button>`;
+  }).join('');
+
+  return `<div class="col-categories">${buttons}</div>`;
+}
+
+function renderItems() {
+  const visible = STATE.selectedCategory === 'All'
+    ? ITEMS
+    : ITEMS.filter(i => i.category === STATE.selectedCategory);
+
+  const heading = STATE.selectedCategory === 'All' ? 'All Items' : STATE.selectedCategory;
+
+  const cards = visible.map(item => {
+    const color = catColor(item.category);
+    const bg    = tint(color, 0.10);
+    return `
+      <div class="item-card" data-action="add-item" data-id="${item.id}">
+        <div class="item-emoji-area" style="background:${bg}">${item.emoji}</div>
+        <div class="item-label-area" style="background:${color}">
+          <span>${item.name}</span>
+        </div>
+      </div>`;
+  }).join('');
+
+  return `
+    <div class="col-items">
+      <div class="items-heading">${heading}</div>
+      <div class="items-grid">${cards}</div>
+    </div>`;
+}
+
+function renderBasket() {
+  const total   = STATE.basket.reduce((sum, b) => sum + b.price * b.qty, 0);
+  const isEmpty = STATE.basket.length === 0;
+
+  const items = STATE.basket.map(b => {
+    const sel = STATE.selectedBasketUid === b.uid;
+    return `
+      <div class="basket-item" data-action="select-basket-item" data-id="${b.uid}">
+        <div class="basket-item-info">
+          <div class="basket-item-name">${b.qty} × ${b.name}</div>
+          ${b.modifications ? `<div class="basket-item-mod">${b.modifications}</div>` : ''}
+        </div>
+        <div class="basket-item-price">${fmt(b.price * b.qty)}</div>
+        ${sel ? `
+          <div class="basket-item-delete"
+               data-action="remove-basket-item" data-id="${b.uid}">
+            ${icon('delete', 21)}
+          </div>` : ''}
+      </div>`;
+  }).join('');
+
+  return `
+    <div class="col-basket">
+      <div class="basket-title">Current Sale</div>
+
+      <div class="basket-actions">
+        <button class="pill-btn pill-add-customer" data-action="add-customer">
+          ${icon('person_add', 18)} Add customer
+        </button>
+        <button class="pill-btn pill-clear" data-action="clear-basket">
+          ${icon('delete_sweep', 20)}
+        </button>
+      </div>
+
+      <div class="basket-items">${items}</div>
+
+      <div class="basket-discount" data-action="discount">
+        <div class="discount-circle">${icon('percent', 18)}</div>
+        <div class="discount-label">Discount</div>
+      </div>
+
+      <div class="basket-total">
+        <span class="total-label">Total</span>
+        <span class="total-amount">${fmt(total)}</span>
+      </div>
+
+      <div class="payment-btns${isEmpty ? ' empty' : ''}">
+        <button class="pay-other" data-action="pay-other">
+          ${icon('keyboard_arrow_up', 22)}
+        </button>
+        <button class="pay-card" data-action="pay-card">Pay by Card</button>
+      </div>
+    </div>`;
+}
+
+// Single entry point — redraws all three columns from STATE
+function render() {
+  document.getElementById('app').innerHTML =
+    renderCategories() + renderItems() + renderBasket();
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// EVENT DELEGATION  (one listener on #app handles all interactions)
+// ═══════════════════════════════════════════════════════════════════════════
+
+document.getElementById('app').addEventListener('click', function (e) {
+  const el = e.target.closest('[data-action]');
+
+  // Tap on empty space → collapse any open basket item
+  if (!el) {
+    if (STATE.selectedBasketUid !== null) {
+      STATE.selectedBasketUid = null;
+      render();
+    }
+    return;
+  }
+
+  const action = el.dataset.action;
+  const id     = el.dataset.id;
+
+  switch (action) {
+    case 'select-category':    selectCategory(id);          break;
+    case 'add-item':           addItem(Number(id));          break;
+    case 'select-basket-item': selectBasketItem(Number(id)); break;
+    case 'remove-basket-item': removeBasketItem(Number(id)); break;
+    case 'clear-basket':       clearBasket();                break;
+    case 'add-customer': /* stub — future: customer lookup modal */  break;
+    case 'discount':     /* stub — future: discount sheet */         break;
+    case 'pay-other':    /* stub — future: payment method picker */  break;
+    case 'pay-card':     /* stub — future: card payment flow */      break;
+  }
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+// INIT
+// ═══════════════════════════════════════════════════════════════════════════
+
+render();
+</script>
+</body>
+</html>
